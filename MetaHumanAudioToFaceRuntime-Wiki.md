@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-`MetaHumanAudioToFaceRuntime` is a UE 5.6 Win64 runtime plugin that converts WAV or streaming PCM audio into real-time MetaHuman facial animation.
+`MetaHumanAudioToFaceRuntime` is a UE 5.6+ Win64 runtime plugin that converts WAV or streaming PCM audio into real-time MetaHuman facial animation.
 
 Core capabilities:
 
@@ -23,7 +23,7 @@ Core capabilities:
 
 ## 2. Requirements
 
-- Unreal Engine `5.6`
+- Unreal Engine `5.6+`
 - Target platform `Win64`
 - Enabled plugins: `MetaHuman`, `MetaHumanCoreTech`, `LiveLink`, `NNE`, `NNERuntimeORT`
 - A Face `SkeletalMeshComponent` on your MetaHuman character
