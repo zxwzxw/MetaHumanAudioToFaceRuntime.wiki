@@ -1,10 +1,3 @@
-# MetaHumanAudioToFaceRuntime Wiki (English)
-
-> GitHub Wiki draft (English)
->
-> This document can be used directly as a GitHub Wiki home page or subpage content.
-
----
 
 ## 1. Overview
 
@@ -208,9 +201,6 @@ For realistic dialogue scenes:
 ---
 
 ## 9. Related Docs
-
-- `Docs/USAGE.md` (basic usage)
-- `Docs/StreamingGuide.md` (streaming details)
 
 ---
 
