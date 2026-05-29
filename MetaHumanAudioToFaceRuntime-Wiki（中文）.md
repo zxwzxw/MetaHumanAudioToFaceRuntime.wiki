@@ -8,7 +8,7 @@
 
 ## 1. 插件简介
 
-`MetaHumanAudioToFaceRuntime` 是一个 UE 5.6 Win64 运行时插件，用于把 WAV 或流式 PCM 音频实时转换为 MetaHuman 面部动画。
+`MetaHumanAudioToFaceRuntime` 是一个 UE 5.6+ Win64 运行时插件，用于把 WAV 或流式 PCM 音频实时转换为 MetaHuman 面部动画。
 
 核心能力：
 
@@ -23,7 +23,7 @@
 
 ## 2. 依赖与前置条件
 
-- Unreal Engine `5.6`
+- Unreal Engine `5.6+`
 - 目标平台 `Win64`
 - 启用插件：`MetaHuman`, `MetaHumanCoreTech`, `LiveLink`, `NNE`, `NNERuntimeORT`
 - MetaHuman 角色中需有 Face `SkeletalMeshComponent`
