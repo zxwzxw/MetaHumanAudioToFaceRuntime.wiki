@@ -1,10 +1,3 @@
-# MetaHumanAudioToFaceRuntime Wiki（中文）
-
-> GitHub Wiki 草稿（中文）
->
-> 可直接作为 GitHub Wiki 首页或子页面内容。
-
----
 
 ## 1. 插件简介
 
@@ -208,9 +201,6 @@
 ---
 
 ## 9. 相关文档
-
-- `Docs/USAGE.md`（基础使用）
-- `Docs/StreamingGuide.md`（流式细节）
 
 ---
 
