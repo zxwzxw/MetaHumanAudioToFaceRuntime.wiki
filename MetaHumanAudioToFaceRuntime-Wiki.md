@@ -1,4 +1,3 @@
-
 ## 1. Overview
 
 `MetaHumanAudioToFaceRuntime` is a UE 5.6+ Win64 runtime plugin that converts WAV or streaming PCM audio into real-time MetaHuman facial animation.
@@ -11,6 +10,23 @@ Core capabilities:
 - Procedural blink, gaze, head motion, and body micro-motion
 - Emotion layer blending (rule-based / ML)
 - Blueprint-callable controls and events
+
+---
+
+## 🆕 What's New (1.1)
+
+**Drive from audio assets + editor-preview improvements**
+
+- **Drive directly from a `USoundWave` asset**: new Blueprint function `Start From Sound Wave(SoundWave)` — no local WAV path needed, just pick an audio asset from your project (auto-play, `Restart`, etc. all work the same).
+- **Editor preview supports two audio sources — you choose which**: the Details "Editor Preview" section adds a `Preview Sound Wave` asset slot alongside the existing `Preview Wav File Path`. Three buttons:
+  - **Preview In Editor (Auto)**: uses the Sound Wave if assigned, otherwise the WAV path.
+  - **Preview Sound Wave In Editor**: uses the audio asset only.
+  - **Preview Wav File In Editor**: uses the local WAV path only.
+  - Matching Blueprint functions: `Preview In Editor` / `Preview Sound Wave In Editor` / `Preview Wav File In Editor`.
+- **Fix: "expressions sometimes don't play in the editor"**: while previewing, the plugin temporarily forces the level viewport(s) into Realtime so the editor world keeps ticking — the face no longer freezes when the viewport isn't realtime (restored automatically on stop / component destroy).
+- **Fix: "plays only once in the editor"**: after a Blueprint recompile or component reconstruction the old Face component is renamed `TRASH_*` / `REINST_*` and goes stale; the resolver now detects this and re-resolves to the new Face component, so repeated previews stay reliable.
+
+> Upgrade note: all of the above is purely additive — existing `Start From Wav File` / `Preview In Editor` APIs and behavior remain compatible.
 
 ---
 
@@ -29,7 +45,7 @@ Core capabilities:
 1. Add `MetaHumanAudioToFaceComponent` to your MetaHuman Actor.
 2. Set `Target Skeletal Mesh Component` to the Face component (or leave empty to auto-resolve by component name containing `Face`).
 3. (Optional) Set `Body Motion Skeletal Mesh Component` to Body/Torso.
-4. Call `Start From Wav File(FilePath)` using an absolute path.
+4. Call `Start From Wav File(FilePath)` using an absolute path; or call `Start From Sound Wave(SoundWave)` to drive directly from an in-project audio asset (no file path needed).
 5. Control playback using `Pause` / `Resume` / `Seek To Time` / `Restart` / `Stop`.
 
 ---
@@ -61,6 +77,7 @@ Notes:
 ### Playback Control
 
 - `StartFromWavFile(FilePath)`: Load and start WAV-driven playback
+- `StartFromSoundWave(SoundWave)`: Drive directly from a `USoundWave` asset (no file path needed)
 - `Stop()`: Stop audio and facial driving
 - `Pause()` / `Resume()` / `TogglePause()`
 - `SeekToTime(TimeSeconds)`: Seek to target playback time
@@ -88,7 +105,9 @@ Notes:
 
 ### Editor Preview
 
-- `PreviewInEditor()` / `PausePreviewInEditor()` / `ResumePreviewInEditor()` / `SeekPreviewInEditor()` / `StopPreviewInEditor()`
+- `PreviewInEditor()` (auto: Sound Wave first, otherwise the WAV path)
+- `PreviewSoundWaveInEditor()` (uses the `Preview Sound Wave` asset only) / `PreviewWavFileInEditor()` (uses the `Preview Wav File Path` only)
+- `PausePreviewInEditor()` / `ResumePreviewInEditor()` / `SeekPreviewInEditor()` / `StopPreviewInEditor()`
 
 ---
 
@@ -198,9 +217,19 @@ For realistic dialogue scenes:
 - Emotion not visible enough
   - Enable `bEnableEmotionLayer`, raise `EmotionLayerCurveScale`, and verify your Face AnimBP consumes those curves.
 
+- Expressions sometimes don't play in the editor (audio only, face frozen)
+  - Fixed since 1.1: preview now forces the viewport into Realtime. If it still doesn't move, confirm you clicked a Preview button in the editor (not PIE) and that the target points to the Face.
+
+- Plays only once in the editor; the second time (after editing a property / recompiling the BP) the face doesn't move
+  - Fixed since 1.1: a stale `TRASH_*` target after component reconstruction is now auto-re-resolved. On older builds, click `Stop Preview In Editor` first, then preview again.
+
+- Want to use an in-project audio asset instead of a WAV on disk
+  - Use `Start From Sound Wave`, or set `Preview Sound Wave` in the Details panel and click `Preview Sound Wave In Editor`.
+
 ---
 
 ## 9. Related Docs
+
 
 ---
 
@@ -238,7 +267,7 @@ The `Frame` struct (`FMetaHumanAudioToFaceFrame`) exposes: `FrameIndex`, `TimeSe
 
 ## Appendix B — Full Blueprint Function List
 
-**Playback**: `StartFromWavFile`, `Stop`, `Restart`, `Pause`, `Resume`, `TogglePause`, `SeekToTime`, `ResetTargetCurves`
+**Playback**: `StartFromWavFile`, `StartFromSoundWave`, `Stop`, `Restart`, `Pause`, `Resume`, `TogglePause`, `SeekToTime`, `ResetTargetCurves`
 **Streaming**: `BeginAudioStream`, `FeedAudioStream`, `EndAudioStream`, `IsAudioStreaming`
 **Query (Pure)**: `GetPlaybackState`, `GetCurrentFrame`, `GetElapsedTimeSeconds`, `GetCurrentTimeSeconds`, `GetProgress`, `GetRemainingTimeSeconds`, `GetSourceDurationSeconds`, `GetWarmupDurationSeconds`, `GetSolverWarmupCompensationSeconds`, `GetPlaybackRateValue`, `IsPaused`, `IsMuted`, `GetAudioVolumeMultiplierValue`, `GetLastError`, `GetLoadedWavFilePath`, `GetResolvedTargetComponentName`
 **Setters**: `SetPlaybackRateValue`, `SetMuted`, `SetAudioVolumeMultiplierValue`
@@ -248,7 +277,7 @@ The `Frame` struct (`FMetaHumanAudioToFaceFrame`) exposes: `FrameIndex`, `TimeSe
 **Debug**: `GetCurrentSpeechActivity`, `GetCurrentExpressiveActivity`, `GetCurrentGazeNormalized`, `IsCurrentlyLookingAtCamera`
 **Body Motion**: `ResolveBodyMotionSkeletalMeshComponent`, `GetCurrentBodyMotionRotationOffset`, `GetCurrentBodyMotionLocationOffset`, `ResetProceduralBodyMotion`
 **Target**: `ResolveTargetSkeletalMeshComponent`
-**Editor Preview**: `PreviewInEditor`, `PausePreviewInEditor`, `ResumePreviewInEditor`, `SeekPreviewInEditor`, `StopPreviewInEditor`
+**Editor Preview**: `PreviewInEditor`, `PreviewSoundWaveInEditor`, `PreviewWavFileInEditor`, `PausePreviewInEditor`, `ResumePreviewInEditor`, `SeekPreviewInEditor`, `StopPreviewInEditor`
 
 `UMetaHumanAudioToFaceBlueprintLibrary` (static helpers, apply a frame to any SkeletalMesh without the component):
 
@@ -424,5 +453,6 @@ The `Frame` struct (`FMetaHumanAudioToFaceFrame`) exposes: `FrameIndex`, `TimeSe
 | `StreamingPrebufferSeconds` | `0.20` | Audio to prebuffer before streaming starts (0–0.5). Higher = more stable, more latency. |
 | `FinishFadeOutSeconds` | `0.4` | Fade from final talking expression to neutral at end-of-turn (0–2). |
 | `StreamingIdleSilenceThresholdSeconds` | `0.05` | Gap before silence is fed so the face decays to neutral (0–2). 0 = off. |
-| `PreviewWavFilePath` | — | WAV path for `Preview In Editor`. |
+| `PreviewSoundWave` | none | `USoundWave` asset used by `Preview In Editor` / `Preview Sound Wave In Editor`; takes priority over the WAV path below when set. |
+| `PreviewWavFilePath` | — | WAV path used by `Preview In Editor` / `Preview Wav File In Editor` (the Auto button uses it only when `Preview Sound Wave` is unset). |
 | `EditorPreviewSeekTimeSeconds` | `0.0` | Seek time used by `Seek Preview In Editor`. |
