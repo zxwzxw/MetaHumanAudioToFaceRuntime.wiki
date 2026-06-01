@@ -1,4 +1,3 @@
-
 ## 1. 插件简介
 
 `MetaHumanAudioToFaceRuntime` 是一个 UE 5.6+ Win64 运行时插件，用于把 WAV 或流式 PCM 音频实时转换为 MetaHuman 面部动画。
@@ -11,6 +10,23 @@
 - 程序化眨眼、视线、头动、身体微动
 - 情绪层叠加（规则/ML）
 - 蓝图可调用控制接口 + 事件
+
+---
+
+## 🆕 版本更新（1.1）
+
+**音频资源直驱 + 编辑器预览增强**
+
+- **直接用 `USoundWave` 资源驱动**：新增蓝图函数 `Start From Sound Wave(SoundWave)`，无需本地 WAV 文件路径，直接选项目里的音频资源即可驱动面部动画（同样支持自动播放、`Restart` 等）。
+- **编辑器预览支持两种音频源，由你选用哪种**：Details 面板「Editor Preview」新增 `Preview Sound Wave` 资源槽，与原有 `Preview Wav File Path` 并存。三个按钮任选：
+  - **Preview In Editor (Auto)**：有 Sound Wave 就用它，否则用 WAV 路径。
+  - **Preview Sound Wave In Editor**：只用音频资源。
+  - **Preview Wav File In Editor**：只用本地 WAV 路径。
+  - 对应蓝图函数：`Preview In Editor` / `Preview Sound Wave In Editor` / `Preview Wav File In Editor`。
+- **修复：编辑器里「有时不播表情」**：预览时插件会自动把关卡视口临时切到 Realtime，保证编辑器世界持续 Tick，面部不再因视口非实时而冻结（停止 / 删除组件时自动还原）。
+- **修复：编辑器里「只能播一次」**：蓝图重编译或组件重建后，旧的 Face 组件会被改名为 `TRASH_*` / `REINST_*` 而失效；现在会自动检测并重新解析到新的 Face 组件，连续预览稳定可用。
+
+> 升级提示：以上均为纯增量，原有 `Start From Wav File` / `Preview In Editor` 等接口与行为保持兼容。
 
 ---
 
@@ -29,7 +45,7 @@
 1. 给 MetaHuman Actor 添加 `MetaHumanAudioToFaceComponent`。
 2. 设置 `Target Skeletal Mesh Component` 为 Face 组件（或留空自动查找包含 `Face` 的组件）。
 3. （可选）设置 `Body Motion Skeletal Mesh Component` 为 Body/Torso。
-4. 调用 `Start From Wav File(FilePath)`（绝对路径）。
+4. 调用 `Start From Wav File(FilePath)`（绝对路径）；或调用 `Start From Sound Wave(SoundWave)` 直接用项目内的音频资源驱动（无需文件路径）。
 5. 用 `Pause` / `Resume` / `Seek To Time` / `Restart` / `Stop` 控制播放。
 
 ---
@@ -61,6 +77,7 @@
 ### 播放控制
 
 - `StartFromWavFile(FilePath)`: 加载并开始 WAV 驱动
+- `StartFromSoundWave(SoundWave)`: 直接用 `USoundWave` 资源驱动（无需文件路径）
 - `Stop()`: 停止音频和面部驱动
 - `Pause()` / `Resume()` / `TogglePause()`
 - `SeekToTime(TimeSeconds)`: 跳转到指定时间
@@ -88,7 +105,9 @@
 
 ### 编辑器预览
 
-- `PreviewInEditor()` / `PausePreviewInEditor()` / `ResumePreviewInEditor()` / `SeekPreviewInEditor()` / `StopPreviewInEditor()`
+- `PreviewInEditor()`（自动：优先 Sound Wave，否则 WAV 路径）
+- `PreviewSoundWaveInEditor()`（只用 `Preview Sound Wave` 资源）/ `PreviewWavFileInEditor()`（只用 `Preview Wav File Path`）
+- `PausePreviewInEditor()` / `ResumePreviewInEditor()` / `SeekPreviewInEditor()` / `StopPreviewInEditor()`
 
 ---
 
@@ -198,9 +217,19 @@
 - 情绪不明显
   - 开启 `bEnableEmotionLayer`，提高 `EmotionLayerCurveScale`，并检查 Face AnimBP 是否消费相应曲线。
 
+- 编辑器里有时不播表情（只有声音、脸不动）
+  - 1.1 起已内置修复：预览时自动把视口切到 Realtime。若仍不动，确认是在编辑器（非 PIE）下点的 Preview 按钮，且目标指向 Face。
+
+- 编辑器里只能播一次，改了属性 / 重编蓝图后第二次不动
+  - 1.1 起已修复：组件重建后目标变 `TRASH_*` 失效会自动重新解析。旧版本可先点 `Stop Preview In Editor` 再重新预览。
+
+- 想用项目里的音频资源而不是磁盘 WAV
+  - 用 `Start From Sound Wave` 或在 Details 里设置 `Preview Sound Wave` 后点 `Preview Sound Wave In Editor`。
+
 ---
 
 ## 9. 相关文档
+
 
 ---
 
@@ -238,7 +267,7 @@
 
 ## 附录 B — 完整蓝图函数列表
 
-**播放**：`StartFromWavFile`、`Stop`、`Restart`、`Pause`、`Resume`、`TogglePause`、`SeekToTime`、`ResetTargetCurves`
+**播放**：`StartFromWavFile`、`StartFromSoundWave`、`Stop`、`Restart`、`Pause`、`Resume`、`TogglePause`、`SeekToTime`、`ResetTargetCurves`
 **流式**：`BeginAudioStream`、`FeedAudioStream`、`EndAudioStream`、`IsAudioStreaming`
 **查询（Pure）**：`GetPlaybackState`、`GetCurrentFrame`、`GetElapsedTimeSeconds`、`GetCurrentTimeSeconds`、`GetProgress`、`GetRemainingTimeSeconds`、`GetSourceDurationSeconds`、`GetWarmupDurationSeconds`、`GetSolverWarmupCompensationSeconds`、`GetPlaybackRateValue`、`IsPaused`、`IsMuted`、`GetAudioVolumeMultiplierValue`、`GetLastError`、`GetLoadedWavFilePath`、`GetResolvedTargetComponentName`
 **设置**：`SetPlaybackRateValue`、`SetMuted`、`SetAudioVolumeMultiplierValue`
@@ -248,7 +277,7 @@
 **调试**：`GetCurrentSpeechActivity`、`GetCurrentExpressiveActivity`、`GetCurrentGazeNormalized`、`IsCurrentlyLookingAtCamera`
 **身体微动**：`ResolveBodyMotionSkeletalMeshComponent`、`GetCurrentBodyMotionRotationOffset`、`GetCurrentBodyMotionLocationOffset`、`ResetProceduralBodyMotion`
 **目标**：`ResolveTargetSkeletalMeshComponent`
-**编辑器预览**：`PreviewInEditor`、`PausePreviewInEditor`、`ResumePreviewInEditor`、`SeekPreviewInEditor`、`StopPreviewInEditor`
+**编辑器预览**：`PreviewInEditor`、`PreviewSoundWaveInEditor`、`PreviewWavFileInEditor`、`PausePreviewInEditor`、`ResumePreviewInEditor`、`SeekPreviewInEditor`、`StopPreviewInEditor`
 
 `UMetaHumanAudioToFaceBlueprintLibrary`（静态工具，不依赖组件即可把一帧写到任意 SkeletalMesh）：
 
@@ -424,5 +453,6 @@
 | `StreamingPrebufferSeconds` | `0.20` | 流式启动前预缓冲秒数（0–0.5）。越大越稳、延迟越大。 |
 | `FinishFadeOutSeconds` | `0.4` | 整段结束后从说话表情过渡到中性的时长（0–2）。 |
 | `StreamingIdleSilenceThresholdSeconds` | `0.05` | 音频间隙超过此值就喂静音，让脸放松到中性（0–2）。0=关闭。 |
-| `PreviewWavFilePath` | — | `Preview In Editor` 使用的 WAV 路径。 |
+| `PreviewSoundWave` | 空 | `Preview In Editor` / `Preview Sound Wave In Editor` 使用的 `USoundWave` 音频资源；已设置时优先于下方 WAV 路径。 |
+| `PreviewWavFilePath` | — | `Preview In Editor` / `Preview Wav File In Editor` 使用的 WAV 路径（仅在未设置 `Preview Sound Wave` 时被自动按钮使用）。 |
 | `EditorPreviewSeekTimeSeconds` | `0.0` | `Seek Preview In Editor` 使用的跳转时间。 |
