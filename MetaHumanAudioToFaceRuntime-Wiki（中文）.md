@@ -1,458 +1,210 @@
+# MetaHumanAudioToFaceRuntime Wiki（中文）
+
+版本 **1.4** · 更新日期 **2026-09-14** · **UE 5.6 / 5.7 / 5.8 · Win64**
+
+[English documentation](https://github.com/zxwzxw/MetaHumanAudioToFaceRuntime/wiki/MetaHumanAudioToFaceRuntime-Wiki)
+
 ## 1. 插件简介
 
-`MetaHumanAudioToFaceRuntime` 是一个 UE 5.6+ Win64 运行时插件，用于把 WAV 或流式 PCM 音频实时转换为 MetaHuman 面部动画。
+MetaHumanAudioToFaceRuntime 把 WAV 文件、项目 Sound Wave 音频资源或流式 PCM 转换为运行时 MetaHuman 面部动画，提供蓝图控制、可选声音播放、表情强度和平滑、情绪叠加、眨眼、视线，以及可选头动和身体微动。
 
-核心能力：
+可以直接接收 TTS、实时对话服务提供的音频，不需要麦克风。插件本身不提供语音合成、语音识别或云端对话服务。
 
-- WAV 文件驱动口型与表情
-- 流式音频驱动（适合 TTS/对话）
-- 可选自动音频播放
-- 程序化眨眼、视线、头动、身体微动
-- 情绪层叠加（规则/ML）
-- 蓝图可调用控制接口 + 事件
+三个引擎包均为 1.4，但求解器和依赖不同。请安装匹配引擎的版本，不能混用 DLL 或模型资产。
 
----
+## 2. 1.4 更新内容
 
-## 🆕 版本更新（1.1）
+### 三个引擎版本共有的改进
 
-**音频资源直驱 + 编辑器预览增强**
+- 开口从当前显示的嘴型平滑进入新语音，改善首帧跳变和连续接话。前导静音允许上一句话的张嘴姿态逐步放松。
+- 收尾时下颌、嘴唇、舌头和嘴角分别放松，保留向放松姿态运动的闭合速度，限制过冲和反弹。
+- 小幅残留更快收敛。新增可选 `MouthRestCurves`，设置角色专用的放松嘴型。
+- 修复预缓冲阶段口型提前推进、断流恢复时追赶跳帧、重复结束通知补重复拖尾，以及延迟结束跳过尾部等边界。
+- 末尾已经求解过的断流静音计入 Tail Silence，减少重复补尾。
+- Begin/Feed/End 蓝图接口保持兼容，AliyunRealtimeVoice、RealtimeVoice 可沿用已有接线。
 
-- **直接用 `USoundWave` 资源驱动**：新增蓝图函数 `Start From Sound Wave(SoundWave)`，无需本地 WAV 文件路径，直接选项目里的音频资源即可驱动面部动画（同样支持自动播放、`Restart` 等）。
-- **编辑器预览支持两种音频源，由你选用哪种**：Details 面板「Editor Preview」新增 `Preview Sound Wave` 资源槽，与原有 `Preview Wav File Path` 并存。三个按钮任选：
-  - **Preview In Editor (Auto)**：有 Sound Wave 就用它，否则用 WAV 路径。
-  - **Preview Sound Wave In Editor**：只用音频资源。
-  - **Preview Wav File In Editor**：只用本地 WAV 路径。
-  - 对应蓝图函数：`Preview In Editor` / `Preview Sound Wave In Editor` / `Preview Wav File In Editor`。
-- **修复：编辑器里「有时不播表情」**：预览时插件会自动把关卡视口临时切到 Realtime，保证编辑器世界持续 Tick，面部不再因视口非实时而冻结（停止 / 删除组件时自动还原）。
-- **修复：编辑器里「只能播一次」**：蓝图重编译或组件重建后，旧的 Face 组件会被改名为 `TRASH_*` / `REINST_*` 而失效；现在会自动检测并重新解析到新的 Face 组件，连续预览稳定可用。
+### 本次 5.7／5.8 模型专项适配
 
-> 升级提示：以上均为纯增量，原有 `Start From Wav File` / `Preview In Editor` 等接口与行为保持兼容。
+- 新增 `SilenceMouthGraceSeconds`，默认 0.20 秒。持续静音超过宽限后，发音核心曲线平滑收敛；嘴角、dimple、stretch 表情保留模型／表情层输出。出现可听语音后解除限制。
+- 5.7 保留 Solar 原生情绪和前瞻输入。实际宽限取设置值与 `SolverLookaheadFrames × 0.02 + 0.08` 秒中的较大值。
+- 5.8 保留官方 StreamingADA V4，由引擎初始化模型上下文，不再额外喂入一秒预热静音。`GetWarmupDurationSeconds()` 返回 0，模型上下文仍为一秒。
+- 5.8 开启程序眨眼时，由程序控制左右核心眨眼曲线；关闭时保留模型眨眼，避免重复叠加。
+- 延迟 End 到达前若模型已处理断流静音，不再重放旧末尾不足一块的残片，最多涉及 20ms 尚未求解的旧音频；提前 End 时保留仍在排队的音频。
 
----
+以上专项适配属于本次更新的 5.7／5.8 包，没有在本轮加入 5.6 包。
 
-## 2. 依赖与前置条件
+## 3. 安装与运行要求
 
-- Unreal Engine `5.6+`
-- 目标平台 `Win64`
-- 启用插件：`MetaHuman`, `MetaHumanCoreTech`, `LiveLink`, `NNE`, `NNERuntimeORT`
-- MetaHuman 角色中需有 Face `SkeletalMeshComponent`
-- 若启用身体微动，建议提供 Body/Torso `SkeletalMeshComponent`
+1. 替换已安装插件前关闭编辑器，备份旧插件和蓝图参数。
+2. 选择匹配 UE 5.6、5.7 或 5.8 的包，安装到 `<Project>/Plugins/MetaHumanAudioToFaceRuntime/`，同一项目只装一版。
+3. 确认该文件夹内直接包含 `MetaHumanAudioToFaceRuntime.uplugin`，不要多套一层发布目录。
+4. 启用插件及依赖，重启编辑器。源码包需使用对应引擎支持的 C++ 编译工具链。
+5. 角色需要 Face Skeletal Mesh Component 和兼容的动画设置。身体微动需要 Body/Torso；部分新组装角色也通过 Body 接收 Live Link 再传到 Face。
 
----
-
-## 3. 蓝图快速开始（WAV）
-
-1. 给 MetaHuman Actor 添加 `MetaHumanAudioToFaceComponent`。
-2. 设置 `Target Skeletal Mesh Component` 为 Face 组件（或留空自动查找包含 `Face` 的组件）。
-3. （可选）设置 `Body Motion Skeletal Mesh Component` 为 Body/Torso。
-4. 调用 `Start From Wav File(FilePath)`（绝对路径）；或调用 `Start From Sound Wave(SoundWave)` 直接用项目内的音频资源驱动（无需文件路径）。
-5. 用 `Pause` / `Resume` / `Seek To Time` / `Restart` / `Stop` 控制播放。
-
----
-
-## 4. 蓝图流式接入（实时对话/TTS）
-
-最小流程：
-
-- `Begin Audio Stream(SampleRate, NumChannels, PrewarmSolver)`
-- 持续调用 `Feed Audio Stream(Pcm16Bytes)`
-- 结束时调用 `End Audio Stream()`
-
-推荐值：
-
-- `SampleRate = 24000`
-- `NumChannels = 1`
-- `PrewarmSolver = true`
-
-说明：
-
-- `Feed Audio Stream` 输入必须是 **16-bit little-endian PCM, interleaved**。
-- 流式与 WAV 模式互斥；切换时组件内部会停止另一条路径。
-- `End Audio Stream` 是“软结束”，剩余缓冲会继续播放并驱动表情直至自然结束。
-
----
-
-## 5. 常用蓝图函数说明
-
-### 播放控制
-
-- `StartFromWavFile(FilePath)`: 加载并开始 WAV 驱动
-- `StartFromSoundWave(SoundWave)`: 直接用 `USoundWave` 资源驱动（无需文件路径）
-- `Stop()`: 停止音频和面部驱动
-- `Pause()` / `Resume()` / `TogglePause()`
-- `SeekToTime(TimeSeconds)`: 跳转到指定时间
-- `Restart()`: 从头播放
-
-### 流式控制
-
-- `BeginAudioStream(SampleRate, NumChannels, bPrewarmSolver)`
-- `FeedAudioStream(Pcm16Bytes)`
-- `EndAudioStream()`
-- `IsAudioStreaming()`
-
-### 查询
-
-- `GetPlaybackState()`
-- `GetCurrentTimeSeconds()` / `GetProgress()` / `GetRemainingTimeSeconds()`
-- `GetCurrentFrame()`
-- `GetLastError()`
-
-### 情绪
-
-- `SetManualEmotion(Emotion, Intensity)`
-- `EnableAutoEmotionDetection(bEnable)`
-- `GetCurrentEmotion()` / `GetCurrentEmotionIntensity()`
-
-### 编辑器预览
-
-- `PreviewInEditor()`（自动：优先 Sound Wave，否则 WAV 路径）
-- `PreviewSoundWaveInEditor()`（只用 `Preview Sound Wave` 资源）/ `PreviewWavFileInEditor()`（只用 `Preview Wav File Path`）
-- `PausePreviewInEditor()` / `ResumePreviewInEditor()` / `SeekPreviewInEditor()` / `StopPreviewInEditor()`
-
----
-
-## 6. 必要参数含义（建议先调这些）
-
-> 以下参数按“最常改 + 影响最大”优先。
-
-### 6.1 基础驱动
-
-- `bAutoApplyCurvesToTarget`
-  - 是否自动把求解曲线写入目标 Face。
-
-- `PlaybackRate`
-  - 音频和表情整体速度倍率。
-
-- `bAutoPlayAudio`
-  - 是否由组件播放声音（仅口型可关闭）。
-
-- `bResetFaceOnFinish`
-  - 结束后是否回中性脸。
-
-### 6.2 表情与平滑
-
-- `FaceIntensity`: 整体脸部强度
-- `MouthIntensity`: 嘴型强度
-- `UpperFaceIntensity`: 上半脸强度
-- `EyeIntensity`: 眼部强度
-- `CurveSmoothing`: 总平滑，越大越稳但延迟更明显
-
-### 6.3 流式关键
-
-- `StreamingPrebufferSeconds`
-  - 启动前预缓冲音频秒数；更稳但启动延迟增加。
-
-- `FinishFadeOutSeconds`
-  - 整段结束后过渡回中性的时长。
-
-- `StreamingIdleSilenceThresholdSeconds`
-  - 流中音频间隙超过该值时自动喂静音，防止卡嘴型。
-
-### 6.4 情绪层
-
-- `bEnableEmotionLayer`: 启用情绪层
-- `bAutoDetectEmotionFromAudio`: 自动情绪识别
-- `ManualEmotion` + `ManualEmotionIntensity`: 手动情绪与强度
-- `AutoEmotionMaxIntensity`: 自动情绪叠加上限
-- `EmotionBlendSpeed`: 情绪切换平滑速度
-
-### 6.5 ML 情绪识别（可选）
-
-- `bUseMachineLearningEmotionDetection`: 开启 ML 情绪识别
-- `EmotionRecognitionModelData`: 指向 `UNNEModelData` 模型
-- `EmotionMLInferenceIntervalSeconds`: 推理间隔（建议不要过低）
-- `EmotionMLConfidenceThreshold`: 低于阈值时回归 Neutral
-
-### 6.6 程序化眨眼
-
-- `bEnableProceduralBlink`: 开关
-- `BlinkStrength`: 强度
-- `BlinkIntervalRangeSeconds`: 眨眼间隔范围
-- `BlinkDurationRangeSeconds`: 单次眨眼时长范围
-
-### 6.7 程序化视线
-
-- `bEnableProceduralGaze`: 开关
-- `GazeIntensity`: 视线偏移强度
-- `GazeMaxYawDegrees`, `GazeMaxPitchDegrees`: 左右/上下最大角度
-- `GazeSmoothingSpeed`: 眼神切换平滑速度
-- `bEnableOccasionalLookAtCamera`: 是否偶尔看镜头
-
-### 6.8 头动与身体微动（高级）
-
-- `bEnableProceduralHeadMotion`: 程序化头部驱动（与已有 Anim Class 可能冲突）
-- `HeadSpeechMotionStrength`: 语音重音头动强度
-- `bEnableProceduralBodyMotion`: 程序化上半身微动开关
-- `BodyMotionStrength`: 身体微动总强度
-
----
-
-## 7. 推荐调参起点
-
-对话场景（自然写实）：
-
-- 保持 `SelectedTuningPreset = RealisticDialogue`
-- `FaceIntensity = 1.0`
-- `MouthIntensity = 1.05 ~ 1.15`
-- `CurveSmoothing = 0.15 ~ 0.22`
-- 流式建议：`StreamingPrebufferSeconds = 0.12 ~ 0.20`
-- 流式建议：`StreamingIdleSilenceThresholdSeconds = 0.05`
-
----
-
-## 8. 常见问题
-
-- 嘴不动
-  - 检查 `Target Skeletal Mesh Component` 是否指向 Face。
-
-- 声音有但口型弱
-  - 增大 `MouthIntensity`，降低 `CurveSmoothing`。
-
-- 流式开头卡顿
-  - 适当提高 `StreamingPrebufferSeconds`（如 0.20）。
-
-- 句间表情冻结
-  - 确认 `StreamingIdleSilenceThresholdSeconds > 0`。
-
-- 情绪不明显
-  - 开启 `bEnableEmotionLayer`，提高 `EmotionLayerCurveScale`，并检查 Face AnimBP 是否消费相应曲线。
-
-- 编辑器里有时不播表情（只有声音、脸不动）
-  - 1.1 起已内置修复：预览时自动把视口切到 Realtime。若仍不动，确认是在编辑器（非 PIE）下点的 Preview 按钮，且目标指向 Face。
-
-- 编辑器里只能播一次，改了属性 / 重编蓝图后第二次不动
-  - 1.1 起已修复：组件重建后目标变 `TRASH_*` 失效会自动重新解析。旧版本可先点 `Stop Preview In Editor` 再重新预览。
-
-- 想用项目里的音频资源而不是磁盘 WAV
-  - 用 `Start From Sound Wave` 或在 Details 里设置 `Preview Sound Wave` 后点 `Preview Sound Wave In Editor`。
-
----
-
-## 9. 相关文档
-
-
----
-
-## 10. Wiki 页面拆分建议
-
-可拆分为以下页面：
-
-- `Home`（本页精简版）
-- `Blueprint Quick Start`
-- `Streaming Integration`
-- `Parameter Reference`
-- `Troubleshooting`
-
----
-
-## 附录 A — 蓝图事件
-
-选中组件 → Details → `Events` 区域 → 点绿色 `+`。
-
-| 事件 | 触发时机 | 参数 |
+| 引擎包 | 语音求解器 | 包内声明的依赖 |
 |---|---|---|
-| `On Frame Generated` | 每求解出一帧动画 | `Frame`（`FMetaHumanAudioToFaceFrame`） |
-| `On Playback State Changed` | 播放状态变化 | `PlaybackState` |
-| `On Playback Started` | 播放开始 | — |
-| `On Playback Paused` | 播放暂停 | — |
-| `On Playback Resumed` | 播放恢复 | — |
-| `On Playback Finished` | 播放结束 | — |
-| `On Playback Error` | 出错 | `ErrorMessage` |
-| `On Playback Seeked` | 跳转完成 | `TimeSeconds` |
-| `On Machine Learning Emotion Recognized` | ML 模型识别出情绪 | `Emotion`、`Confidence` |
+| UE 5.6 | 对应引擎的 NNE 音频面部求解路径 | LiveLink、MetaHumanCoreTech、MetaHumanCharacter、NNERuntimeORT |
+| UE 5.7 | Solar／直接 NNE 推理 | 与 5.6 相同 |
+| UE 5.8 | 官方 StreamingADA／SpeechAnimationSolver V4 | 上述依赖加 StreamingADA |
 
-`Frame` 结构体（`FMetaHumanAudioToFaceFrame`）字段：`FrameIndex`、`TimeSeconds`、`bHasAnimation`、`Curves`（`Map<Name,Float>`）、`HeadControlSwitch`、`HeadRollDegrees`、`HeadPitchDegrees`、`HeadYawDegrees`、`HeadTranslation`。
+声明的目标平台为 Win64。保留 NNE 等间接引擎依赖，不要从其他引擎版本复制 DLL 或模型。
 
----
+旧 Quixel 角色与引擎内组装角色的 Live Link 接收位置可能不同，插件会解析对应路由。保留角色兼容的 Face／Body AnimBP，不要随意换成不接收面部数据的动画类。
 
-## 附录 B — 完整蓝图函数列表
+## 4. 快速开始：WAV 与 Sound Wave
 
-**播放**：`StartFromWavFile`、`StartFromSoundWave`、`Stop`、`Restart`、`Pause`、`Resume`、`TogglePause`、`SeekToTime`、`ResetTargetCurves`
-**流式**：`BeginAudioStream`、`FeedAudioStream`、`EndAudioStream`、`IsAudioStreaming`
-**查询（Pure）**：`GetPlaybackState`、`GetCurrentFrame`、`GetElapsedTimeSeconds`、`GetCurrentTimeSeconds`、`GetProgress`、`GetRemainingTimeSeconds`、`GetSourceDurationSeconds`、`GetWarmupDurationSeconds`、`GetSolverWarmupCompensationSeconds`、`GetPlaybackRateValue`、`IsPaused`、`IsMuted`、`GetAudioVolumeMultiplierValue`、`GetLastError`、`GetLoadedWavFilePath`、`GetResolvedTargetComponentName`
-**设置**：`SetPlaybackRateValue`、`SetMuted`、`SetAudioVolumeMultiplierValue`
-**预设**：`ApplyRecommendedTuningPreset`、`ApplySelectedTuningPreset`
-**情绪**：`SetManualEmotion`、`EnableAutoEmotionDetection`、`GetCurrentEmotion`、`GetCurrentEmotionText`、`GetCurrentEmotionIntensity`、`EmotionToDisplayString`（静态）
-**情绪 ML**：`IsMachineLearningEmotionModelReady`、`GetLastMachineLearningEmotion` / `…Text` / `…Confidence` / `…Probabilities` / `…Error`
-**调试**：`GetCurrentSpeechActivity`、`GetCurrentExpressiveActivity`、`GetCurrentGazeNormalized`、`IsCurrentlyLookingAtCamera`
-**身体微动**：`ResolveBodyMotionSkeletalMeshComponent`、`GetCurrentBodyMotionRotationOffset`、`GetCurrentBodyMotionLocationOffset`、`ResetProceduralBodyMotion`
-**目标**：`ResolveTargetSkeletalMeshComponent`
-**编辑器预览**：`PreviewInEditor`、`PreviewSoundWaveInEditor`、`PreviewWavFileInEditor`、`PausePreviewInEditor`、`ResumePreviewInEditor`、`SeekPreviewInEditor`、`StopPreviewInEditor`
+1. 在 MetaHuman Actor 上添加 `MetaHumanAudioToFaceComponent`。
+2. 将 **Target Skeletal Mesh Component** 指向 Face。可以自动解析，但明确指定更方便排查多个组件的情况。
+3. 保持 **Auto Apply Curves To Target** 开启。
+4. 选择唯一的声音播放器：组件播放时开启 **Auto Play Audio**，其他系统播放时关闭。
+5. 使用可访问的绝对路径调用 `Start From Wav File(FilePath)`；或用项目音频资源调用 `Start From Sound Wave(SoundWave)`。
+6. 绑定 `OnPlaybackError`，启动失败时输出 `GetLastError()`。
 
-`UMetaHumanAudioToFaceBlueprintLibrary`（静态工具，不依赖组件即可把一帧写到任意 SkeletalMesh）：
+文件驱动建议先使用普通 PCM WAV。开发电脑上的外部文件不会自动进入打包程序，需要自行部署。流式输入格式要求见下一节。
 
-- `Apply Frame To Skeletal Mesh(SkeletalMeshComponent, Frame)`
-- `Clear Frame From Skeletal Mesh(SkeletalMeshComponent, Frame)`
+Sound Wave 提取包含 cooked 音频的运行时解码路径。流式资源解码失败时可尝试 **Loading Behavior → Force Inline**，或通过流式 API 提供 PCM。实际资源及编码格式应在自己的打包程序中验证。
 
----
+## 5. 流式接入：TTS 与实时对话
 
-## 附录 C — 完整参数说明
+沿用语音事件接线：
 
-> 列出全部暴露属性，按 Details 分组。"Adv" 表示在 Advanced Display 下。
+```text
+OnTtsAudioStarted(SampleRate, NumChannels)
+    → Begin Audio Stream(SampleRate, NumChannels, true)
 
-### C.1 核心
+OnTtsAudioChunk(Pcm16Bytes, ...)
+    → Feed Audio Stream(Pcm16Bytes)
 
-| 参数 | 默认值 | 含义 |
+OnTtsAudioFinished
+    → End Audio Stream()
+```
+
+输入要求：
+
+- 有符号 16-bit、小端 PCM，多声道为交错排列。
+- 采样率、声道数必须与 Begin 一致。24000Hz 单声道是常见示例，不代表每个服务都输出该格式。
+- 只传 PCM 数据，不传 WAV 文件头或 MP3／Opus／AAC 压缩数据。
+- 每块包含完整采样帧，字节数能被 `NumChannels × 2` 整除。
+- 按顺序在游戏线程调用；后台回调需切回游戏线程。
+- 插件内部转换为模型使用的 16kHz 单声道。
+
+### 声音由谁播放
+
+| 声音播放器 | 组件 Auto Play Audio | 缓冲行为 |
 |---|---|---|
-| `Target Skeletal Mesh Component Reference` | — | 选择要驱动的 MetaHuman **Face** SkeletalMeshComponent。 |
-| `Target Skeletal Mesh Override`（Adv） | 空 | 直接指针；优先于上方引用。 |
-| `Body Motion Skeletal Mesh Component Reference`（Adv） | — | 用于程序化身体微动的 Body/Torso 组件。 |
-| `Body Motion Skeletal Mesh Override`（Adv） | 空 | 直接指针；优先生效。 |
-| `bAutoApplyCurvesToTarget` | `true` | 自动把求解曲线写入 Face。关闭=只生成帧/事件。 |
-| `PlaybackRate` | `1.0` | 音频+动画整体速度倍率（最小 0.01）。 |
-| `LiveLinkSubjectNameOverride`（Adv） | 空 | 可选的 LiveLink Subject 名称覆盖。 |
-| `bAutoPlayAudio` | `true` | 是否同时播放音频。**当外部插件（如 RealtimeVoice）负责放声时请关闭。** |
-| `bResetFaceOnFinish` | `true` | 结束后是否回中性脸。 |
-| `AudioVolumeMultiplier` | `1.0` | 运行时音量倍率（最小 0）。 |
-| `bMuted` | `false` | 仅静音音频——不影响口型/表情求解。 |
+| AliyunRealtimeVoice 或 RealtimeVoice | 关闭 | 第一块 PCM 启动口型时钟，不额外等待组件预缓冲 |
+| MetaHumanAudioToFaceComponent | 开启 | 组件预缓冲就绪后同时启动声音与口型 |
 
-### C.2 预设
+由组件播放时，关闭 Aliyun 的 **Play TTS Locally**；其他语音插件关闭对应本地播放选项，避免双重播放。
 
-| 参数 | 默认值 | 含义 |
+现有 PCM 事件不提供外部播放器的准确播放位置，因此外部同步采用估计时钟。特殊缓冲、跳转、变速需要按实际接入处理。修改本组件 `PlaybackRate` 不会改变外部语音播放器的速度。
+
+### 结束与打断
+
+`EndAudioStream()` 表示后续不再发送 PCM，是软结束：剩余语音和模型尾部继续处理。重复调用 End 会被忽略。
+
+`OnPlaybackFinished` 在声音／模型尾部处理完成、最终视觉收尾开始时触发，不表示全部收尾曲线已经到达放松姿态。
+
+立即打断调用 `Stop()`。语音插件打断时也可能发送 finished 事件，因此需要将明确的打断事件接到 Stop。正常连续接话直接 Begin 下一段即可，插件会替换旧流并保留当前显示嘴型用于开口过渡，无需额外 Stop。
+
+## 6. 口型过渡与主要参数
+
+下表使用代码属性名，编辑器通常显示带空格的名称。
+
+| 属性 | 默认值 | 用途 |
 |---|---|---|
-| `SelectedTuningPreset` | `RealisticDialogue` | 一组推荐的口型/眨眼/视线/同步参数。可选：`Custom`、`RealisticDialogue`、`CinematicCloseUp`、`ExpressiveStylized`、`LiveStreamPresenter`。用 `ApplySelectedTuningPreset` 应用。 |
+| `StartFadeInSeconds` | 0.1 秒 | 开口过渡；0 关闭 |
+| `FinishFadeOutSeconds` | 0.4 秒 | 最终收尾基准时长，按部位和残留幅度调整；0 立即执行最终重置 |
+| `MouthRestCurves` | 空表 | 可选角色放松嘴型，空表使用零放松值 |
+| `TailSilenceSeconds` | 1.0 秒 | 仅供求解器使用的尾部静音，不播放这段补充静音 |
+| `StreamingPrebufferSeconds` | 0.20 秒 | 组件自己播放声音时的启动预缓冲 |
+| `StreamingIdleSilenceThresholdSeconds` | 0.05 秒 | 已有音频耗尽且对应播放时间到达后开始补求解静音；0 关闭 |
+| `bResetFaceOnFinish` | true | 启用最终重置／收尾；false 跳过最终重置 |
+| `SilenceMouthGraceSeconds` | 0.20 秒 | 持续静音宽限，仅更新后的 5.7／5.8 有此属性，范围 0.08–0.50 秒 |
 
-### C.3 表情
+`MouthRestCurves` 只接受嘴部相关曲线，不会自动捕获 AnimBP 的待机表情，也不保证保留任意情绪层。使用角色实际支持的曲线；例如 `CTRL_expressions_jawOpen` 可设置轻微的放松下颌。
 
-| 参数 | 默认值 | 范围 | 含义 |
-|---|---|---|---|
-| `FaceIntensity` | `1.0` | 0–2 | 整体面部表情强度。 |
-| `MouthIntensity` | `1.08` | 0–2 | 嘴型曲线额外强度。 |
-| `UpperFaceIntensity` | `0.95` | 0–2 | 上半脸（眉/眼周/情绪）强度。 |
-| `EyeIntensity` | `1.0` | 0–2 | 眼部强度（眨眼、挤压、视线输出）。 |
-| `CurveSmoothing` | `0.18` | 0–0.95 | 总平滑。越大越稳但反应越慢。 |
-| `MouthSmoothingScale` | `0.35` | 0–2 | 嘴部平滑相对系数；<1 更跟手。 |
-| `UpperFaceSmoothingScale` | `1.25` | 0–2 | 上半脸平滑系数；>1 眉毛更稳。 |
-| `EyeSmoothingScale` | `1.1` | 0–2 | 眼部平滑相对系数。 |
-| `MouthOpenSmoothingScale` | `0.7` | 0–2 | 张嘴时平滑；越小越跟手。 |
-| `MouthCloseSmoothingScale` | `1.15` | 0–2 | 闭嘴时平滑；越大越柔。 |
-| `IdleFaceMicroMotionStrength` | `0.5` | 0–1 | 静默时极轻微眉/鼻动，避免蜡像感；说话时自动归零。 |
+更新后的 5.7／5.8 静音发音收敛也作用于句间停顿和文件播放，独立于最终重置开关。`FinishFadeOutSeconds=0` 会关闭这项静音收敛，最终重置仍为立即执行。
 
-### C.4 情绪
+先用默认值比较。缩短 Tail Silence 可能留下更多模型残留；一秒静音上下文不保证模型所有输出为零。静音检测基于 PCM 能量，不识别音素，极轻语音可能被判成静音。减少宽限前先检查轻声尾音和辅音。
 
-| 参数 | 默认值 | 范围 | 含义 |
-|---|---|---|---|
-| `bEnableEmotionLayer` | `true` | — | 启用情绪叠加层（尽量避开发音核心曲线）。 |
-| `bAutoDetectEmotionFromAudio` | `true` | — | 根据音频能量/停顿/变化估算情绪。关闭=用 `ManualEmotion`。 |
-| `ManualEmotion` | `Neutral` | 枚举 | 关闭自动识别或调用 `SetManualEmotion` 后使用的情绪。 |
-| `ManualEmotionIntensity` | `0.0` | 0–1 | 手动情绪叠加强度。 |
-| `AutoEmotionMaxIntensity` | `0.65` | 0–1 | 自动情绪叠加上限。 |
-| `EmotionLayerCurveScale` | `2.0` | 0–3 | 写入曲线时的可见度倍率。正式 1.4–2.2，调试可到 3.0。 |
-| `bEmotionLayerWriteExpressionCurves` | `true` | — | 同时写 `CTRL_expressions_*` GUI/FDS 曲线（部分 Face AnimBP 依赖）。 |
-| `EmotionBlendSpeed` | `4.8` | 0.1–10 | 情绪进入/退出平滑速度。 |
-| `bModulateEmotionBySpeech` | `true` | — | 说话时略增强情绪，停顿时放松。 |
+## 7. 表情、情绪、视线与动作
 
-### C.5 情绪 — 机器学习（可选）
-
-| 参数 | 默认值 | 含义 |
+| 分组 | 主要控制 | 调整建议 |
 |---|---|---|
-| `bUseMachineLearningEmotionDetection` | `false` | 优先用 NNE/ONNX 模型；未设置或失败时回退规则识别。 |
-| `EmotionRecognitionModelData` | 空 | `UNNEModelData` 模型资产。 |
-| `EmotionModelInputSampleCount` | `32000` | 动态输入模型的 fallback 采样数（16k×2s）。 |
-| `EmotionModelOutputClassCount` | `8` | NNE 无法提前解析输出 shape 时的类别数（smkrv FP32=8）。 |
-| `bEmotionModelUseBatchDimensionForDynamicInput` | `true` | 动态输入用 `[1, N]`；关闭=`[N]`。 |
-| `bEmotionModelOutputsLogits` | `true` | 输出为 logits 则先 softmax；已是概率可关。 |
-| `EmotionMLInferenceIntervalSeconds` | `0.5` | 推理间隔（0.05–5），不要过低。 |
-| `EmotionMLConfidenceThreshold` | `0.35` | 最高概率低于此值视为 Neutral（0–1）。 |
-| `EmotionModelNeutralIndex` | `5` | Neutral 输出 index（smkrv）。 |
-| `EmotionModelHappyIndex` | `4` | Happy 输出 index。 |
-| `EmotionModelAngryIndex` | `0` | Angry 输出 index。 |
-| `EmotionModelSadIndex` | `6` | Sad 输出 index。 |
-| `EmotionModelSurprisedIndex` | `7` | Surprised 输出 index。 |
-| `EmotionModelNervousIndex` | `3` | Nervous 输出 index（smkrv 建议映射 Fear=3；-1 禁用）。 |
-| `EmotionModelCalmToNeutralWeight` | `0.65` | 把 Calm 概率补充到 Neutral（0–1）。 |
-| `EmotionModelCalmIndex` | `1` | 可选 Calm 类别 index（smkrv=1；-1 禁用）。 |
-| `bLogEmotionLayerDebug` | `false` | 打印情绪层实际写入的曲线及强度。 |
-| `EmotionLayerDebugLogIntervalSeconds` | `0.5` | 调试日志间隔（仅开启日志时生效）。 |
+| 面部强度 | `FaceIntensity`、`MouthIntensity`、`UpperFaceIntensity`、`EyeIntensity` | 先调整嘴部，避免整体过度放大 |
+| 平滑 | `CurveSmoothing`、`MouthSmoothingScale`、`MouthOpenSmoothingScale`、`MouthCloseSmoothingScale` | 过强平滑会削弱辅音，开口和闭口可以分别调整 |
+| 情绪 | `bEnableEmotionLayer`、`bAutoDetectEmotionFromAudio`、`ManualEmotionIntensity`、`AutoEmotionMaxIntensity`、`EmotionBlendSpeed` | 先关闭情绪层比较纯口型，再增强表情 |
+| 眨眼 | `bEnableProceduralBlink`、`BlinkStrength`、间隔与持续时间 | 更新后的 5.8 避免核心眨眼重复叠加 |
+| 视线 | `bEnableProceduralGaze`、`GazeIntensity`、最大角度、平滑速度 | 根据镜头距离和角色眼部绑定调整 |
+| 头动 | `bEnableProceduralHeadMotion`、语音／待机强度、最大角度 | 默认关闭，开启可能覆盖已有头部动画 |
+| 身体微动 | `bEnableProceduralBodyMotion`、强度、呼吸／点头／摇摆 | 默认关闭，指定正确 Body/Torso 组件 |
 
-### C.6 眨眼
+手动情绪包括 Neutral、Happy、Angry、Sad、Surprised、Nervous。`SetManualEmotion` 会关闭自动检测，`EnableAutoEmotionDetection(true)` 可重新启用。
 
-| 参数 | 默认值 | 含义 |
-|---|---|---|
-| `bEnableProceduralBlink` | `true` | 启用程序化眨眼。 |
-| `BlinkStrength` | `1.0` | 眨眼强度（0–2）。0=不眨。 |
-| `BlinkIntervalRangeSeconds` | `2.8–5.2` | 眨眼随机间隔。 |
-| `BlinkDurationRangeSeconds`（Adv） | `0.09–0.14` | 单次闭→睁时长；越小越快。 |
-| `BlinkTalkingIntervalScale`（Adv） | `1.25` | 说话时间隔倍率（>1 眨眼更少）。 |
-| `BlinkPauseIntervalScale`（Adv） | `0.78` | 停顿时间隔倍率（<1 眨眼更多）。 |
-| `BlinkExpressiveIntervalScale`（Adv） | `1.2` | 强表情时间隔倍率。 |
-| `BlinkCloseCameraIntervalScale`（Adv） | `0.88` | 近景时间隔倍率。 |
-| `BlinkSpeechActivityThreshold`（Adv） | `0.08` | 高于此值算"正在说话"。 |
-| `BlinkExpressiveThreshold`（Adv） | `0.52` | 高于此值算"强表情"。 |
-| `BlinkCloseCameraDistance`（Adv） | `160` cm | 低于此距离算近景。 |
-| `bUseCameraDistanceForBlink`（Adv） | `true` | 按参考相机距离调整眨眼节奏。 |
-| `BlinkAsymmetrySeconds`（Adv） | `0.035` | 左右眼起始最大偏移，增加自然感。 |
-| `BlinkDoubleBlinkChance`（Adv） | `0.12` | 追加双眨概率（0–1）。 |
+ML 情绪检测可选且默认关闭。配置兼容的 `EmotionRecognitionModelData`，并核对输入长度、输出类别索引、logits／概率模式、置信度阈值和推理间隔，不能假设任意 ONNX 模型都可直接使用。通过 `IsMachineLearningEmotionModelReady()` 及 ML 错误／调试查询确认状态。
 
-### C.7 视线
+5.7 除组件表情层外还有 Solar 原生情绪输入；5.8 当前求解封装传入 Neutral，外部情绪层单独工作。
 
-| 参数 | 默认值 | 含义 |
-|---|---|---|
-| `bEnableProceduralGaze` | `true` | 启用程序化视线。 |
-| `bEnableOccasionalLookAtCamera` | `true` | 允许偶尔看向参考相机。 |
-| `LookAtCameraChance`（Adv） | `0.20` | 看镜头的基础概率。 |
-| `LookAtCameraPauseChanceBoost`（Adv） | `0.18` | 持续停顿后的额外概率。 |
-| `LookAtCameraSpeakingChanceScale`（Adv） | `0.62` | 说话时看镜头概率倍率。 |
-| `LookAtCameraExpressiveChanceScale`（Adv） | `0.75` | 强表情时概率倍率。 |
-| `IdleGazeHoldRangeSeconds`（Adv） | `0.75–2.2` | 闲置视线目标保持时间。 |
-| `CameraLookHoldRangeSeconds`（Adv） | `0.45–1.05` | 看镜头保持时间。 |
-| `GazeIntensity` | `0.56` | 视线偏移整体强度（0–1）。 |
-| `GazeMaxYawDegrees`（Adv） | `9` | 左右最大游移（1–30°）。 |
-| `GazeMaxPitchDegrees`（Adv） | `5` | 上下最大游移（1–20°）。 |
-| `GazeSmoothingSpeed`（Adv） | `7.5` | 移向新目标的速度。 |
-| `IdleGazeRangeScale`（Adv） | `1.0` | 闲置游移范围倍率。 |
-| `NearCameraGazeRangeScale`（Adv） | `0.65` | 近景时范围倍率。 |
-| `GazeCloseCameraDistance`（Adv） | `180` cm | 低于此距离算近景。 |
-| `bUseCameraDistanceForGaze`（Adv） | `true` | 按相机距离收敛视线范围。 |
-| `GazeSpeechActivityThreshold`（Adv） | `0.08` | 视线逻辑的"说话"阈值。 |
-| `GazePauseDurationForCameraBias`（Adv） | `0.4` s | 停顿多久后开始偏向看镜头。 |
-| `GazeExpressiveThreshold`（Adv） | `0.52` | 视线逻辑的"强表情"阈值。 |
-| `LookAtCameraCooldownRangeSeconds`（Adv） | `1.6–3.4` | 两次看镜头之间的冷却。 |
-| `GazeSaccadeIntervalRangeSeconds`（Adv） | `0.7–1.8` | 眼球微跳间隔。 |
-| `GazeSaccadeStrength`（Adv） | `0.11` | 微跳强度（0=关闭）。 |
-| `HeadFollowStrength`（Adv） | `0.26` | 头部轻微跟随眼睛的强度。 |
-| `EyelidFollowGazeStrength`（Adv） | `0.5` | 眼睑跟随垂直视线（往下看上睑下垂）。 |
-| `bUseEditorViewportCameraForGazePreview`（Adv） | `true` | 预览时用编辑器视口相机判断"看镜头"。 |
+预设包括 Custom、Realistic Dialogue、Cinematic Close-Up、Expressive Stylized、Live Stream Presenter。调用 `ApplyRecommendedTuningPreset` 或 `ApplySelectedTuningPreset` 应用；预设可能覆盖已有调参值。
 
-### C.8 头部运动（高级——可能与已有 Anim Class 冲突）
+## 8. 编辑器预览
 
-| 参数 | 默认值 | 含义 |
-|---|---|---|
-| `bEnableProceduralHeadMotion` | `false` | 通过 LiveLink `HeadControlSwitch` 驱动头部旋转。若 Anim Class 已驱动头部请保持关闭。 |
-| `HeadSpeechMotionStrength` | `1.0` | 语音重音点头/侧摆强度（0–2）。 |
-| `HeadIdleMotionStrength` | `0.5` | 缓慢怠速漂移强度（0–1）。 |
-| `HeadMotionMaxPitchDegrees` | `6` | 头部最大俯仰（0–20°）。 |
-| `HeadMotionMaxYawDegrees` | `5` | 头部最大偏航（0–20°）。 |
-| `HeadMotionMaxRollDegrees` | `4` | 头部最大横滚（0–12°）。 |
-| `HeadMotionSpringStiffness` | `8` | spring 刚度（1–40）。越大越快。 |
-| `HeadMotionDampingRatio` | `0.8` | 1=无超调，0.8=自然回弹，<0.6=bobblehead。 |
-| `HeadControlReleaseSeconds` | `0.6` | 静默时把头控权还给 Anim Class 的时间。 |
+在组件 Details 中设置 **Preview Sound Wave** 或 **Preview Wav File Path**。
 
-### C.9 身体微动（高级）
+- **Preview In Editor (Auto)** 优先 Sound Wave，其次 WAV。
+- **Preview Sound Wave In Editor** 只使用音频资源。
+- **Preview Wav File In Editor** 只使用文件路径。
+- 还提供暂停、继续、跳转、重启、停止预览。
 
-| 参数 | 默认值 | 含义 |
-|---|---|---|
-| `bEnableProceduralBodyMotion` | `false` | 程序化上半身微动（呼吸/点头/姿态/摇摆）。若 Anim Class 已驱动身体请保持关闭。 |
-| `BodyMotionStrength` | `1.0` | 身体微动总强度（0–2）。 |
-| `BodyBreathingStrength` | `0.55` | 呼吸起伏强度。 |
-| `BodySpeechNodStrength` | `0.75` | 语音节奏点头强度。 |
-| `BodyEmotionPoseStrength` | `0.8` | 情绪姿态对身体的影响。 |
-| `BodyGazeFollowStrength` | `0.35` | 身体跟随视线方向。 |
-| `BodyIdleSwayStrength` | `0.45` | 闲置摇摆强度。 |
-| `BodyMotionSmoothingSpeed` | `3.6` | 身体微动平滑速度（0.1–20）。 |
-| `BodyMotionMaxPitchDegrees` | `2.2` | 身体最大俯仰（0–8°）。 |
-| `BodyMotionMaxYawDegrees` | `2.0` | 身体最大偏航（0–8°）。 |
-| `BodyMotionMaxRollDegrees` | `1.4` | 身体最大横滚（0–6°）。 |
-| `BodyMotionMaxTranslationCm` | `1.4` | 身体最大位移（0–10 cm）。 |
+预览期间临时开启视口实时更新，停止或组件销毁后恢复。角色蓝图重新编译后若表情冻结，检查当前 Face 组件是否正确解析。
 
-### C.10 同步、流式与编辑器预览
+## 9. 蓝图函数与事件
 
-| 参数 | 默认值 | 含义 |
-|---|---|---|
-| `bCompensateForSolverWarmup` | `false` | 预补偿 solver warmup；为保证音画同步默认关闭。 |
-| `StreamingPrebufferSeconds` | `0.20` | 流式启动前预缓冲秒数（0–0.5）。越大越稳、延迟越大。 |
-| `FinishFadeOutSeconds` | `0.4` | 整段结束后从说话表情过渡到中性的时长（0–2）。 |
-| `StreamingIdleSilenceThresholdSeconds` | `0.05` | 音频间隙超过此值就喂静音，让脸放松到中性（0–2）。0=关闭。 |
-| `PreviewSoundWave` | 空 | `Preview In Editor` / `Preview Sound Wave In Editor` 使用的 `USoundWave` 音频资源；已设置时优先于下方 WAV 路径。 |
-| `PreviewWavFilePath` | — | `Preview In Editor` / `Preview Wav File In Editor` 使用的 WAV 路径（仅在未设置 `Preview Sound Wave` 时被自动按钮使用）。 |
-| `EditorPreviewSeekTimeSeconds` | `0.0` | `Seek Preview In Editor` 使用的跳转时间。 |
+| 操作 | 函数 |
+|---|---|
+| 启动 | `StartFromWavFile`、`StartFromSoundWave` |
+| 播放控制 | `Pause`、`Resume`、`TogglePause`、`SeekToTime`、`Restart`、`Stop`、`ResetFace` |
+| 流式控制 | `BeginAudioStream`、`FeedAudioStream`、`EndAudioStream`、`IsAudioStreaming` |
+| 状态查询 | `GetPlaybackState`、`GetCurrentTimeSeconds`、`GetProgress`、`GetRemainingTimeSeconds`、`GetCurrentFrame`、`GetLastError` |
+| 目标排查 | `ResolveTargetSkeletalMeshComponent`、`GetResolvedTargetComponentName` |
+| 声音控制 | `SetMuted`、`SetAudioVolumeMultiplierValue`、`SetPlaybackRateValue` |
+| 情绪控制 | `SetManualEmotion`、`EnableAutoEmotionDetection`、`GetCurrentEmotion`、`GetCurrentEmotionIntensity` |
+
+播放状态：Stopped、Priming、Paused、Playing、Finished、Error。常规跳转／重播使用文件或资源播放流程；不要假设这些函数会操纵云端语音服务或外部声音队列。
+
+事件：`OnFrameGenerated`、`OnPlaybackStateChanged`、`OnPlaybackStarted`、`OnPlaybackPaused`、`OnPlaybackResumed`、`OnPlaybackSeeked`、`OnPlaybackFinished`、`OnPlaybackError`、`OnMachineLearningEmotionRecognized`。
+
+## 10. 打包与升级
+
+保留匹配版本的 Config 及引擎依赖。保留包内模型 Cook 条目：旧路径 `/MetaHumanCoreTech/RealtimeAudio`，5.8 求解器路径 `/StreamingADA`，不要用其他引擎版本的 Config 覆盖。
+
+引用的 Sound Wave／模型资源需要进入 Cook。外部 WAV 需部署到运行时可访问路径。在打包程序中检查音频解码、面部路由和模型加载。
+
+1.4 保留现有流式蓝图接口。旧蓝图保存的参数仍保留，不会自动换成新默认值。源码发布包不附带生成的 Binaries／Intermediate，需要对应引擎编译；二进制包也必须匹配引擎。
+
+## 11. 常见问题
+
+| 问题 | 检查项目 |
+|---|---|
+| 有声音但脸不动 | 启动返回值、错误信息、Face 选择、Auto Apply、Live Link 接收与原 AnimBP |
+| 脸动但无声音 | 播放归属、Auto Play Audio、静音／音量、上游播放设置 |
+| 双重声音 | 只启用一个播放器 |
+| 开始不同步 | PCM 格式、外部缓冲延迟、组件预缓冲、对应版本预热行为 |
+| 结束卡嘴／再次张嘴 | End 通知、断流补静音、收尾／重置设置、更新后的 5.7／5.8 静音宽限 |
+| 轻声辅音消失 | 平滑过强、嘴部强度过低、静音宽限及原音频实际响度 |
+| 头部和动画冲突 | 关闭程序头动，或核对预期的头部接收路由 |
+| 打包后 Sound Wave 失败 | Cook 包含情况、解码错误、尝试 Force Inline |
+| 模型加载失败 | 匹配引擎包、依赖、原始引擎模型及 Cook 条目 |
+
+## 12. 验证范围
+
+更新后的 5.7／5.8 1.4 均通过 Editor、UnrealGame Development、Shipping 插件构建。每版通过三组口型过渡自动化测试和一组参数校验；本地 2.944 秒真实语音模型回放覆盖提前／延迟结束、关闭／开启附加表情，每版四种场景，测试静音宽限后未出现下颌重新张开，最终嘴部曲线到达放松值。
+
+这些是数值和真实模型推理验证，不保证所有音色／角色表现一致、外部声音完全同步或完全达到真人视觉状态。本次适配没有执行角色视口对比、云端对话、完整 Cook、打包后运行，也没有重新构建 5.6。
+
+## 13. 支持与反馈
+
+请提供插件及引擎版本、角色来源、音频格式、由谁播放声音、蓝图设置、`GetLastError()` 和第一条相关错误日志。尽量附带可复现问题的短语音样本。
+
+支持邮箱：**2472850602@qq.com**
